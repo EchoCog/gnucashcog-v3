@@ -63,6 +63,15 @@ CONFIDENCE_BALANCE_VALID_UNKNOWN = 0.6
 CONFIDENCE_COMMERCE_COMPLETE = 0.9
 CONFIDENCE_COMMERCE_PARTIAL = 0.6
 
+# `metadata['staged_for']` is deliberately *not* an input to either of the
+# above. It says the capture is held in `fincosys-core/staging/<repo>/`
+# because the repository that owns the account refuses writes -- a fact about
+# where the document sits, not about how well it saw the records. The staged
+# tree is byte-for-byte what will be committed, so discounting it would mark
+# 9,662 of RZL's orders less trustworthy for a reason that has nothing to do
+# with the evidence. The fact travels on the booked transaction's metadata,
+# which is where the GnuCash book carries it.
+
 
 def _entity_atom_id(entity_code: str) -> str:
     return f"entity:{entity_code}"
