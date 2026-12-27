@@ -960,6 +960,17 @@ def convert(document, source_path="", per_currency_accounts=False,
                     None if shortfall is None else round(shortfall, 2)
                 ),
                 "source_document": os.path.basename(source_path) if source_path else "",
+                # Where the document is held, when that is not the repository
+                # that owns the account. Absent for an ordinary capture.
+                #
+                # Keep this on BOTH transactions a record can produce. The
+                # settlement change gave the reversal a metadata block ending
+                # in the same two keys as this one, and merging the two
+                # changes matched this line against *that* block: the line
+                # moved to the reversal and the sale lost it, which no test
+                # caught because the repository's Actions have not run since
+                # 2026-11-23. See test_both_transactions_of_a_record_carry_it.
+                "staged_for": staged_for,
             },
         })
 

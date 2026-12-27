@@ -2048,3 +2048,34 @@ def test_a_report_named_on_the_command_line_is_recognised_not_booked(tmp_path):
     assert report["booked"] == 0
     # It must not be described with a window: it does not have one.
     assert "window" not in report
+
+
+def test_both_transactions_of_a_record_carry_the_staging_provenance():
+    """A record can book two transactions, and both are from the same file.
+
+    This is a regression test for a mis-merge, not a new rule. The settlement
+    change gave the refund reversal a metadata block whose last two keys are
+    `capture_status` and `source_document` -- exactly the tail the staging
+    change had anchored `staged_for` to on the *sale*. Merging the two
+    matched the line against the reversal's block instead: on the merged
+    branch the reversal carried the provenance and every sale lost it, so
+    9,662 staged RZL sales booked with nothing saying where they were read
+    from. Asserting one transaction is what let that through; this asserts
+    every transaction the record produces.
+    """
+    record = _order(amounts={
+        "subtotal": "329.5", "discounts": "0.0", "shipping": "17.05",
+        "tax": "65.9", "total": "412.45", "refunded": "100.0",
+        "net_payment": "312.45",
+    }, financial_status="PARTIALLY_REFUNDED")
+
+    _, transactions, report = ci.convert(
+        _document(records=[record]), source_path="history.json",
+        staged_for="entity-rzl")
+
+    # The sale and its reversal.
+    assert len(transactions) == 2
+    assert report["staged_for"] == "entity-rzl"
+    for transaction in transactions:
+        assert transaction["metadata"]["staged_for"] == "entity-rzl", (
+            transaction["txid"])
