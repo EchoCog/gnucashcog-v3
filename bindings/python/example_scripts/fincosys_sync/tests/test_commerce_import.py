@@ -2048,3 +2048,110 @@ def test_a_report_named_on_the_command_line_is_recognised_not_booked(tmp_path):
     assert report["booked"] == 0
     # It must not be described with a window: it does not have one.
     assert "window" not in report
+
+
+def _empty_capture(capture_note=None):
+    window = {
+        "from": "2026-12-21",
+        "to": "2026-12-28",
+        "records_from": None,
+        "records_to": None,
+        "basis": "created_at",
+        "complete": True,
+    }
+    if capture_note:
+        window["capture_note"] = capture_note
+    return {
+        "schema": "fincosys-commerce-sync/v1",
+        "source": "shopify",
+        "generated_at": "2026-12-28T00:00:00Z",
+        "entity": {"code": "RZL", "legal_name": "Regima Zone Ltd",
+                   "repository": "fincosys/entity-rzl"},
+        "provider": {"name": "shopify", "currency": "GBP"},
+        "window": window,
+        "records": [],
+        "record_count": 0,
+    }
+
+
+def test_an_empty_capture_books_nothing_and_is_not_an_error():
+    # A week in which the store raised no order. The document exists because
+    # an absent file and an empty one are indistinguishable downstream.
+    accounts, txns, report = ci.convert(_empty_capture())
+
+    assert accounts == []
+    assert txns == []
+    assert report["records_total"] == 0
+    assert report["booked"] == 0
+    assert report["rejected"] == []
+    assert report["capture_status"] == "complete"
+
+
+def test_an_empty_capture_carries_its_producers_note():
+    # "records 0, booked 0" alone reads as a capture that found nothing. The
+    # producer is the only one who knows the window was pulled, so when it
+    # says so the importer repeats it rather than dropping it.
+    note = ("This window was pulled and came back empty: no order was created "
+            "in it. That is a statement about the store, not an absent "
+            "capture.")
+    _accounts, _txns, report = ci.convert(_empty_capture(capture_note=note))
+
+    assert report["empty_window_note"] == note
+
+
+def test_an_empty_capture_without_a_note_reads_as_it_always_did():
+    _accounts, _txns, report = ci.convert(_empty_capture())
+
+    assert "empty_window_note" not in report
+
+
+def test_a_populated_capture_never_claims_an_empty_window():
+    document = _document([_order()])
+    document["window"]["capture_note"] = "something about the window"
+
+    _accounts, _txns, report = ci.convert(document)
+
+    assert report["booked"] == 1
+    assert "empty_window_note" not in report
+
+
+def test_an_empty_capture_is_discovered_as_a_capture(tmp_path):
+    # It has a `records` list and no `report`/`items` block, so it is this
+    # script's input -- unlike a settlement refresh, which is not.
+    repo = os.path.join(str(tmp_path), "entity-rzl", "accounting", "shopify",
+                        "raw-json")
+    os.makedirs(repo)
+    path = os.path.join(repo, "2026-12-28_orders_2026-12-21_2026-12-28.json")
+    with open(path, "w") as fh:
+        json.dump(_empty_capture(), fh)
+
+    found, skipped = ci.discover_documents(str(tmp_path))
+
+    assert found == [path]
+    assert skipped == []
+
+
+def test_a_report_named_on_the_command_line_runs_to_completion(tmp_path, capsys):
+    # The report line printed, and then main() died on the next pass over
+    # `reports` -- the alias check -- with KeyError: 'entity_code', because a
+    # report was never converted and has no such key. Recognising a report in
+    # one place is not enough: every later pass over `reports` has to step
+    # around it too.
+    refresh = {
+        "schema": "fincosys-commerce-sync/v1",
+        "source": "shopify",
+        "report": "settlement_refresh",
+        "generated_at": "2026-12-28T00:00:00Z",
+        "entity": {"code": "RZL", "legal_name": "Regima Zone Ltd",
+                   "repository": "fincosys/entity-rzl"},
+        "rows": [{"row_id": "REFRESH_10602", "document_number": "#10602"}],
+    }
+    path = os.path.join(str(tmp_path), "2026-12-28_settlement_refresh.json")
+    with open(path, "w") as fh:
+        json.dump(refresh, fh)
+    out = os.path.join(str(tmp_path), "feed.json")
+
+    assert ci.main([path, "--out", out]) == 0
+
+    captured = capsys.readouterr().out
+    assert "not a capture" in captured
