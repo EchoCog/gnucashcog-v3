@@ -960,6 +960,9 @@ def convert(document, source_path="", per_currency_accounts=False,
                     None if shortfall is None else round(shortfall, 2)
                 ),
                 "source_document": os.path.basename(source_path) if source_path else "",
+                # Where the document is held, when that is not the repository
+                # that owns the account. None for an ordinary capture.
+                "staged_for": staged_for,
             },
         })
 
@@ -1067,6 +1070,13 @@ def convert(document, source_path="", per_currency_accounts=False,
         "tax_bases": {basis: count for basis, count in tax_bases.items() if count},
         "window": {k: window.get(k) for k in ("from", "to", "basis")},
     }
+    if not document.get("records") and window.get("capture_note"):
+        # A producer that pulled a window and got nothing says so on the
+        # document, because the records cannot. Carry it through: "records 0,
+        # booked 0" alone reads as a capture that found nothing, which is the
+        # same ambiguity a report document creates and is answered the same
+        # way. An empty capture with no note is left to read as it always did.
+        report["empty_window_note"] = window["capture_note"]
     if len(currencies) > 1:
         # Every account is single-currency, so a mixed-currency document
         # either splits across per-currency accounts or leaves its foreign
@@ -1369,6 +1379,8 @@ def print_report(reports):
             window.get("from"), window.get("to"), window.get("basis")))
         print("  records          : {}".format(report["records_total"]))
         print("  booked           : {}".format(report["booked"]))
+        if report.get("empty_window_note"):
+            print("  empty window     : {}".format(report["empty_window_note"]))
         if len(report["currencies"]) > 1:
             print("  currencies       : {} stated, booked in {}".format(
                 ", ".join(report["currencies"]),
@@ -1549,9 +1561,14 @@ def main(argv=None):
 
     print_report(reports)
 
+    # A report document has no entity_code: it was never converted, because
+    # it is not a capture. `print_report` already steps around it; so must
+    # every later pass over `reports`, or naming a report on the command line
+    # prints its line and then dies on the next one.
     aliased = [
         report for report in reports
-        if report.get("declared_entity_code")
+        if not report.get("skipped_report")
+        and report.get("declared_entity_code")
         not in (None, report["entity_code"])
     ]
     if aliased:

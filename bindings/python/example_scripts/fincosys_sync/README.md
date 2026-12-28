@@ -579,6 +579,56 @@ bank-ledger report, and books one capture per company. Do not apply it and
 the commerce feed for the same entity to one book: the ledger already holds
 those invoices. Details and measurements: `docs/FINCOSYS_ECOSYSTEM_SYNC.md`,
 "QuickBooks general ledgers reach GnuCash".
+### What a record states beyond `amounts`, and what each of them changes
+
+A record states more than the amount charged. `financial_status`, `refunded`,
+`net_payment` and `cancelled_at` each change what is actually owed, and all of
+them are read:
+
+- **A voided record is not booked.** `financial_status` in
+  (`VOIDED`, `VOID`, `CANCELLED`, `CANCELED`) means the authorization was
+  voided and nothing was ever captured, so booking it would credit revenue and
+  raise a receivable for a charge that never happened. The status alone is not
+  taken as sufficient: the figures must agree that nothing was received and
+  nothing refunded, and a record that contradicts itself is booked and reported
+  rather than dropped. Each one is named, not just counted.
+- **A stated `refunded` books a reversal of its own**, `COMMERCE:<id>:REFUND`,
+  into `COMM-<entity>-REFUNDS` — never a quiet netting of the sale, so the sale
+  as issued and the reversal are both in the ledger. It is not decomposed
+  across revenue, shipping and tax, because the record does not say how the
+  refund split between them and a pro-rata split would invent a figure. A
+  refund larger than the sale it reverses is refused and the sale still books.
+- **A settled record short of its own total is reported.** On a record whose
+  status says it is settled, `net_payment + refunded` less than the amount
+  charged is unexplained by the record's own figures. On Shopify that is a
+  *return credited against the order with no money returned*, which `refunded`
+  does not show at all. These are named, not adjudicated.
+- **A better capture that voids a record drops an earlier capture's booking**
+  within the run, because a voided record produces no transaction for the
+  duplicate resolver to compare against. A weaker capture cannot void a record
+  a better one books.
+
+Measured over RZL's 9,449-order Shopify history: 25 voided orders
+(GBP 4,710.89) not booked as sales, 17 refunds (GBP 1,330.63) reversed, and
+141 orders (GBP 8,586.67) reported settled short.
+
+One limit, stated rather than discovered: a transaction already applied to a
+book stays until someone deletes it. Idempotency protects a re-import; it
+cannot retract a booking already made.
+
+### An empty capture
+
+A window a producer asked for and that held nothing is a document, not an
+absent file — only the producer knows which happened. Such a capture has
+`record_count: 0`, `records: []` and `window.complete: true` (complete is about
+the span that was read), and it carries the producer's own
+`window.capture_note` saying the window was pulled and came back empty.
+
+That note is printed back as `empty window`, because `records 0, booked 0` on
+its own reads as a capture that found nothing — the same ambiguity a `report`
+document creates, and answered the same way. An empty capture with no note
+reads as it always did.
+
 ## Placing a document into its entity repository — `commerce_place.py`
 
 `commerce_import.py` reads a `fincosys-commerce-sync/v1` document wherever it
